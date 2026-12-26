@@ -2,6 +2,7 @@ import { Router } from "express";
 import { AdminController } from "../controllers/admin.controller.js";
 import { testimonialController } from "../controllers/testimonial.controller.js";
 import { CouponController } from "../controllers/coupon.controller.js";
+import { pluginAdminRoutes } from "../modules/plugins/index.js";
 import { requireAuth } from "../middlewares/auth.middleware.js";
 import { requireAdmin } from "../middlewares/rbac.middleware.js";
 import { 
@@ -26,6 +27,8 @@ router.use((req, res, next) => {
 });
 
 router.get("/overview", AdminController.getOverviewStats);
+
+router.use("/plugins", pluginAdminRoutes);
 
 // Cloudflare R2 direct presigned upload URL
 router.post("/r2/presigned-url", AdminController.getPresignedUploadUrl);

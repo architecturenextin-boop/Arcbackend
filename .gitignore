@@ -20,6 +20,8 @@ uploads/images/
 *.png
 uploads/hls/
 uploads/
+private-uploads/
+installer/windows/bin/
 
 
 # Auto-generated backup dumps

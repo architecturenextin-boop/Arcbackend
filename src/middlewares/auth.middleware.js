@@ -40,6 +40,7 @@ export async function requireAuth(req, res, next) {
         id: true,
         email: true,
         role: true,
+        is_verified: true,
         first_name: true,
         last_name: true,
         full_name: true,

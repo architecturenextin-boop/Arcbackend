@@ -1,10 +1,12 @@
 ﻿import app from "./src/app.js";
 import { config } from "./src/config/env.js";
 import { prisma } from "./src/config/db.js";
+import { startPluginEventWorker } from "./src/modules/plugins/workers/plugin-event.worker.js";
 
 const PORT = config.port;
 
 let activeServer = null;
+let stopPluginWorker;
 
 async function cleanExpiredTokens() {
   try {
@@ -77,6 +79,9 @@ async function startServer() {
     console.log(" Starting server in fallback mode (ensure PostgreSQL is running and DATABASE_URL is configured in backend/.env)");
     listenWithRetry(PORT);
   }
+  if (process.env.PLUGIN_EVENT_WORKER_ENABLED !== "false") {
+    stopPluginWorker = startPluginEventWorker();
+  }
 }
 
 const gracefulShutdown = async () => {
@@ -84,6 +89,7 @@ const gracefulShutdown = async () => {
     activeServer.close();
   }
   try {
+    if (stopPluginWorker) await stopPluginWorker();
     await prisma.$disconnect();
   } catch (_) {}
   process.exit(0);

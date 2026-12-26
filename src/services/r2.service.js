@@ -24,22 +24,22 @@ class R2Service {
     }
   }
 
-  isConfigured() {
+  isConfigured(bucketName = config.r2.bucketName) {
     return Boolean(
       this.client &&
-      config.r2.bucketName &&
+      bucketName &&
       config.r2.accessKeyId &&
       config.r2.secretAccessKey
     );
   }
 
-  async uploadFile({ key, filePath, contentType }) {
-    if (!this.isConfigured()) {
+  async uploadFile({ key, filePath, contentType, bucketName = config.r2.bucketName }) {
+    if (!this.isConfigured(bucketName)) {
       throw new Error("Cloudflare R2 is not configured.");
     }
     const fileStream = fs.createReadStream(filePath);
     const command = new PutObjectCommand({
-      Bucket: config.r2.bucketName,
+      Bucket: bucketName,
       Key: key,
       Body: fileStream,
       ContentType: contentType || "application/octet-stream",
@@ -73,23 +73,26 @@ class R2Service {
     return url;
   }
 
-  async getPresignedDownloadUrl({ key, expiresIn = 14400 }) {
-    if (!this.isConfigured()) {
+  async getPresignedDownloadUrl({ key, expiresIn = 14400, attachment = false, filename, bucketName = config.r2.bucketName }) {
+    if (!this.isConfigured(bucketName)) {
       throw new Error("Cloudflare R2 is not configured.");
     }
     const command = new GetObjectCommand({
-      Bucket: config.r2.bucketName,
+      Bucket: bucketName,
       Key: key,
+      ...(attachment ? { ResponseContentDisposition: filename
+        ? "attachment; filename*=UTF-8''" + encodeURIComponent(filename).replace(/['()*]/g, (character) => "%" + character.charCodeAt(0).toString(16).toUpperCase())
+        : "attachment" } : {}),
     });
     const url = await getSignedUrl(this.client, command, { expiresIn });
     return url;
   }
 
-  async objectExists(key) {
-    if (!this.isConfigured()) return false;
+  async objectExists(key, bucketName = config.r2.bucketName) {
+    if (!this.isConfigured(bucketName)) return false;
     try {
       const command = new HeadObjectCommand({
-        Bucket: config.r2.bucketName,
+        Bucket: bucketName,
         Key: key,
       });
       await this.client.send(command);
@@ -102,10 +105,10 @@ class R2Service {
     }
   }
 
-  async deleteObject({ key }) {
-    if (!this.isConfigured()) return;
+  async deleteObject({ key, bucketName = config.r2.bucketName }) {
+    if (!this.isConfigured(bucketName)) return;
     const command = new DeleteObjectCommand({
-      Bucket: config.r2.bucketName,
+      Bucket: bucketName,
       Key: key,
     });
     return await this.client.send(command);

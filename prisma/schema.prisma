@@ -72,11 +72,119 @@ model User {
   coupon_redemptions     CouponRedemption[]
   offline_licenses       OfflineLicense[]
   download_audit_logs    DownloadAuditLog[]
+  plugin_license         PluginLicense?
+  plugin_catalog_licenses PluginCatalogLicense[]
+  plugin_activation_rate_limit PluginActivationRateLimit?
 
   @@map("users")
   @@index([email])
   @@index([google_id])
   @@index([role])
+}
+
+model PluginLicense {
+  id                       String    @id @default(uuid()) @db.Uuid
+  user_id                  String    @unique @db.Uuid
+  activation_key_hash      String    @unique
+  activation_key_encrypted String
+  created_at               DateTime  @default(now())
+  installed_at             DateTime?
+  device_name              String?
+  operating_system         String?
+  device_id                String?
+  device_public_key        String?
+  user                     User      @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@map("plugin_licenses")
+}
+
+model Plugin {
+  id                    String   @id @default(uuid()) @db.Uuid
+  course_id             String?  @db.Uuid
+  name                  String
+  description           String   @db.Text
+  version               String
+  platform              String
+  icon_name             String   @default("plug")
+  installation_steps    String[] @default([])
+  installer_file_name   String
+  installer_size        Int
+  installer_storage     String
+  installer_key         String   @unique
+  installer_bucket      String?
+  published             Boolean  @default(false)
+  created_at            DateTime @default(now())
+  updated_at            DateTime @updatedAt
+  licenses              PluginCatalogLicense[]
+  course                Course?  @relation(fields: [course_id], references: [id], onDelete: SetNull)
+
+  @@index([published])
+  @@index([course_id])
+  @@map("plugins")
+}
+
+model PluginCatalogLicense {
+  id                       String   @id @default(uuid()) @db.Uuid
+  user_id                  String   @db.Uuid
+  plugin_id                String   @db.Uuid
+  activation_key_hash      String   @unique
+  activation_key_encrypted String
+  created_at               DateTime @default(now())
+  device_id_hash           String?
+  device_name              String?
+  operating_system         String?
+  activated_at             DateTime?
+  user                     User     @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  plugin                   Plugin   @relation(fields: [plugin_id], references: [id], onDelete: Cascade)
+  activation_challenge     PluginActivationChallenge?
+
+  @@unique([user_id, plugin_id])
+  @@index([plugin_id])
+  @@map("plugin_catalog_licenses")
+}
+
+model PluginActivationChallenge {
+  id               String   @id @default(uuid()) @db.Uuid
+  license_id       String   @unique @db.Uuid
+  otp_hash         String
+  email            String
+  device_id_hash   String
+  device_name      String
+  operating_system String
+  created_at       DateTime @default(now())
+  expires_at       DateTime
+  attempts         Int      @default(0)
+  consumed_at      DateTime?
+  license          PluginCatalogLicense @relation(fields: [license_id], references: [id], onDelete: Cascade)
+
+  @@map("plugin_activation_challenges")
+}
+
+model PluginActivationRateLimit {
+  user_id           String   @id @db.Uuid
+  window_started_at DateTime
+  attempts          Int
+  user              User     @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@map("plugin_activation_rate_limits")
+}
+
+model PluginEvent {
+  id            String   @id @default(uuid()) @db.Uuid
+  type          String
+  payload       Json
+  status        String   @default("PENDING")
+  attempts      Int      @default(0)
+  available_at  DateTime @default(now())
+  lease_until   DateTime?
+  claim_token   String?  @db.Uuid
+  created_at    DateTime @default(now())
+  completed_at  DateTime?
+  last_error    String?
+
+  @@index([status, available_at])
+  @@index([status, lease_until])
+  @@map("plugin_events")
 }
 
 model Course {
@@ -115,6 +223,7 @@ model Course {
   testimonials        Testimonial[]
   coupons             Coupon[]
   offline_licenses    OfflineLicense[]
+  plugins             Plugin[]
 
   @@map("courses")
   @@index([slug])

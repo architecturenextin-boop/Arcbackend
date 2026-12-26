@@ -6,7 +6,7 @@ import { config } from "../config/env.js";
 function sanitizePayload(data) {
   if (!data || typeof data !== "object") return data;
   const sanitized = { ...data };
-  const sensitiveKeys = ["password", "token", "jwt", "secret", "otp", "otp_hash", "credit_card", "razorpay_signature"];
+  const sensitiveKeys = ["password", "token", "jwt", "secret", "otp", "otp_hash", "credit_card", "razorpay_signature", "activation_key", "device_id"];
   for (const key of Object.keys(sanitized)) {
     if (sensitiveKeys.some((s) => key.toLowerCase().includes(s))) {
       sanitized[key] = "[REDACTED]";
@@ -19,7 +19,8 @@ function sanitizePayload(data) {
 
 export function errorHandler(err, req, res, next) {
   const isProduction = config.nodeEnv === "production";
-  const statusCode = err.statusCode || (err.status && typeof err.status === "number" ? err.status : 500);
+  const uploadStatus = err.name === "MulterError" ? (err.code === "LIMIT_FILE_SIZE" ? 413 : 400) : undefined;
+  const statusCode = err.statusCode || uploadStatus || (err.status && typeof err.status === "number" ? err.status : 500);
 
   // Structured server log without leaking sensitive credentials
   const logContext = {
