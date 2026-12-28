@@ -33,7 +33,7 @@ class R2Service {
     );
   }
 
-  async uploadFile({ key, filePath, contentType, bucketName = config.r2.bucketName }) {
+  async uploadFile({ key, filePath, contentType, bucketName = config.r2.bucketName, encryption }) {
     if (!this.isConfigured(bucketName)) {
       throw new Error("Cloudflare R2 is not configured.");
     }
@@ -42,6 +42,7 @@ class R2Service {
       Bucket: bucketName,
       Key: key,
       Body: fileStream,
+      ...encryption,
       ContentType: contentType || "application/octet-stream",
     });
     return await this.client.send(command);
@@ -88,12 +89,23 @@ class R2Service {
     return url;
   }
 
-  async objectExists(key, bucketName = config.r2.bucketName) {
+  async openDownload({ key, bucketName, encryption }) {
+    if (!this.isConfigured(bucketName)) throw new Error("Cloudflare R2 is not configured.");
+    const object = await this.client.send(new GetObjectCommand({
+      Bucket: bucketName,
+      Key: key,
+      ...encryption,
+    }));
+    return object.Body;
+  }
+
+  async objectExists(key, bucketName = config.r2.bucketName, encryption) {
     if (!this.isConfigured(bucketName)) return false;
     try {
       const command = new HeadObjectCommand({
         Bucket: bucketName,
         Key: key,
+        ...encryption,
       });
       await this.client.send(command);
       return true;
@@ -101,6 +113,7 @@ class R2Service {
       if (err.name === "NotFound" || err.$metadata?.httpStatusCode === 404) {
         return false;
       }
+      if (encryption) throw err;
       return false;
     }
   }

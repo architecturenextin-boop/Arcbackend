@@ -6,6 +6,8 @@ import { PluginDeviceController } from "../controllers/plugin-device.controller.
 const router = Router();
 
 router.get("/", PluginCatalogController.listAdmin);
+router.post("/uploads/start", PluginCatalogController.startUpload);
+router.post("/uploads/cancel", PluginCatalogController.cancelUpload);
 router.post("/", uploadPluginInstaller, PluginCatalogController.create);
 router.get("/:id/devices", PluginDeviceController.list);
 router.post("/:id/devices/:licenseId/reset", PluginDeviceController.reset);

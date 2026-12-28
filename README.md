@@ -13,9 +13,27 @@ Backend API service for ArchitectureNext e-learning platform built with Node.js,
 
 ### Plugin catalog
 
-Apply the updated Prisma schema before using Admin → Plugins. Admins can upload installers (up to 1 GB, or 1,073,741,824 bytes), edit metadata, publish, unpublish, replace or delete plugins. Students can list and download published plugins with an authenticated session. Catalog records are stored in PostgreSQL. The hosting platform must also accept multipart uploads of this size.
+Admins can upload and replace installers up to 1 GB (1,073,741,824 bytes). The dashboard uploads 10 MiB parts directly to R2 using signed PUT requests. The backend checks the parts and final object size before saving the catalog entry. The admin can cancel during transfer. R2's incomplete multipart lifecycle rule cleans up abandoned uploads.
 
-Installers are stored under `private-uploads/plugins/` on a local or persistent-disk deployment. For R2 storage, configure `PLUGIN_R2_BUCKET_NAME` with a separate private bucket and use the existing R2 credentials with access to that bucket. Serverless deployments require the private bucket. Student downloads use authenticated local transfers or short-lived signed R2 URLs.
+New installers use `plugins/v1/` in `R2_BUCKET_NAME`. The backend derives a per-file Cloudflare R2 SSE-C key from `PLUGIN_LICENSE_SECRET` (at least 32 random characters). Keep this secret backed up. Changing it requires re-uploading encrypted installers. The backend streams files after checking course access. Existing installers use the bucket and key recorded in the database, so retain access to any previous bucket.
+
+In Cloudflare R2 → bucket → Settings → CORS, preserve existing media rules. If existing rules already allow PUT and all headers from the dashboard origin, they cover installer uploads. Otherwise append this rule using the actual dashboard origin.
+
+```json
+{
+  "AllowedOrigins": ["https://www.architecturenext.in"],
+  "AllowedMethods": ["PUT"],
+  "AllowedHeaders": [
+    "Content-Type",
+    "x-amz-server-side-encryption-customer-algorithm",
+    "x-amz-server-side-encryption-customer-key",
+    "x-amz-server-side-encryption-customer-key-md5"
+  ],
+  "MaxAgeSeconds": 3600
+}
+```
+
+Keep the R2 token and license secret on the backend. The admin browser receives one file-specific customer key and signed part URLs valid for one hour. Keep these out of logs. The backend checks each part using ListParts. Deployment verification should include a browser upload, an anonymous GET against the public media hostname for that object (must fail), an enrolled purchaser download and a course media playback check.
 
 Set `PLUGIN_LICENSE_SECRET` to a persistent random secret before enabling plugin downloads. The first download creates one encrypted activation key for each user and plugin. Subsequent downloads reuse that key. Keep the same secret across deployments so issued keys remain readable. The existing single-installer license endpoints remain available.
 

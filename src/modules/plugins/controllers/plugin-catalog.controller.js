@@ -5,6 +5,7 @@ import { getPluginLicenseDetails, issuePluginActivationKey } from "../services/p
 import { errorResponse, successResponse } from "../../../utils/response.js";
 import { enqueuePluginEvent, PluginEventType } from "../events/plugin-events.js";
 import { studentPluginWhere } from "../services/plugin-access.service.js";
+import { cancelUpload, completeUpload, startUpload } from "../services/plugin-multipart.service.js";
 
 const publishedSchema = z.preprocess(
   (value) => value === "true" ? true : value === "false" ? false : value,
@@ -47,6 +48,22 @@ function pluginDetails({ course, ...plugin }) {
 }
 
 export class PluginCatalogController {
+  static async startUpload(req, res, next) {
+    try {
+      const courseId = idSchema.parse(req.body.course_id);
+      const course = await prisma.course.findUnique({ where: { id: courseId }, select: { id: true } });
+      if (!course) return errorResponse(res, "Course not found.", 400);
+      return successResponse(res, await startUpload(req.body, req.user.id));
+    } catch (error) { next(error); }
+  }
+
+  static async cancelUpload(req, res, next) {
+    try {
+      await cancelUpload(req.body.upload_token, req.user.id);
+      return successResponse(res, {});
+    } catch (error) { next(error); }
+  }
+
   static async listAdmin(req, res, next) {
     try {
       const plugins = await prisma.plugin.findMany({ select: publicFields, orderBy: { created_at: "desc" } });
@@ -79,7 +96,9 @@ export class PluginCatalogController {
       const data = pluginSchema.parse(req.body);
       const course = await prisma.course.findUnique({ where: { id: data.course_id }, select: { title: true } });
       if (!course) return errorResponse(res, "Course not found.", 400);
-      installer = await storeInstaller(req.file);
+      installer = req.body.upload_token
+        ? await completeUpload(req.body.upload_token, req.user.id, data.course_id)
+        : await storeInstaller(req.file);
       const plugin = await prisma.$transaction(async (tx) => {
         const created = await tx.plugin.create({ data: { ...data, name: course.title, ...installer }, select: publicFields });
         await enqueuePluginEvent(tx, PluginEventType.CREATED, { plugin_id: created.id, user_id: req.user.id });
@@ -104,7 +123,8 @@ export class PluginCatalogController {
       if (!existing) return errorResponse(res, "Plugin not found.", 404);
       const course = await prisma.course.findUnique({ where: { id: data.course_id }, select: { title: true } });
       if (!course) return errorResponse(res, "Course not found.", 400);
-      if (req.file) installer = await storeInstaller(req.file);
+      if (req.body.upload_token) installer = await completeUpload(req.body.upload_token, req.user.id, data.course_id);
+      else if (req.file) installer = await storeInstaller(req.file);
       const result = await prisma.plugin.updateMany({
         where: { id, updated_at: existing.updated_at },
         data: { ...data, name: course.title, ...installer },

@@ -40,7 +40,6 @@ export const config = {
   smtpFrom: process.env.SMTP_FROM || "",
   pluginInstallerObjectKey: process.env.PLUGIN_INSTALLER_OBJECT_KEY || "",
   pluginLicenseSecret: process.env.PLUGIN_LICENSE_SECRET || "",
-  pluginR2BucketName: process.env.PLUGIN_R2_BUCKET_NAME || "",
   r2: {
     accountId: process.env.R2_ACCOUNT_ID || "",
     accessKeyId: process.env.R2_ACCESS_KEY_ID || "",
