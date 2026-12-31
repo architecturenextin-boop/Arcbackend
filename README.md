@@ -39,11 +39,11 @@ Set `PLUGIN_LICENSE_SECRET` to a persistent random secret before enabling plugin
 
 ### Plugin installer activation
 
-Send `POST /api/v1/plugins/activate` with `activation_key`, `plugin_id` (the catalog UUID embedded in the installer), `device_id`, `device_name`, and `operating_system`. The student enters only the key. Use HTTPS in production and keep the persistent plugin secret configured.
+1. Send `POST /api/v1/plugins/activate/request-otp` with `activation_key`, `plugin_id` (the catalog UUID built into the installer), `device_id`, `device_name`, and `operating_system`. The same registered device receives `ACTIVATED` immediately. A different registered device returns HTTP 409.
+2. For first registration or after a reset, the API returns `OTP_REQUIRED` with a `challenge_id`. The six-digit code goes to the verified student email, expires in five minutes and allows five incorrect attempts. Wait 60 seconds before requesting another code.
+3. Send `POST /api/v1/plugins/activate/verify-otp` with `plugin_id`, `challenge_id`, `device_id` and `otp` as a six-character string. Install only after HTTP 200, `data.status` equal to `ACTIVATED` and a matching `data.plugin_id`. The backend checks eligibility and binds the device atomically.
 
-The server checks the verified student, published plugin, payment and active enrollment. It locks the license and registers the first device atomically. Continue only on HTTP 200 with `data.status` equal to `ACTIVATED` and a matching `data.plugin_id`. A wrong plugin or invalid key returns 403, another device returns 409, and rate limiting returns 429. A copied key can claim an open slot first.
-
-The previous Windows client can reuse its registered device through `/activate/request-otp`. New registrations, including after an admin reset, require the updated client (426). The old verification route returns 410. Replace all API instances and workers together to stop older workers sending queued codes. The updated worker skips pending activation emails and clears their encrypted codes. Deploy the API before distributing the rebuilt installers.
+Keep HTTPS, SMTP and the persistent plugin secret configured. The previous OTP installer can omit the plugin UUID and check the returned ID. The key-only endpoint `/activate` accepts registered devices only and returns 426 when registration requires email verification.
 
 ### Plugin module and event worker
 

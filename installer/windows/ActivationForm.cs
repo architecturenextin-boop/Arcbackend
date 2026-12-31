@@ -14,6 +14,11 @@ namespace ArchitectureNext.Installer
         private readonly Label status = new Label();
         private readonly Button verify = new Button();
         private readonly Button cancel = new Button();
+        private readonly Label otpLabel = new Label();
+        private readonly TextBox otp = new TextBox();
+        private readonly LinkLabel restart = new LinkLabel();
+        private Guid? challenge;
+        private DeviceInformation device;
         private bool busy;
 
         public ActivationForm(ActivationClient client, Guid pluginId)
@@ -22,8 +27,8 @@ namespace ArchitectureNext.Installer
             this.pluginId = pluginId;
             Text = "ArchitectureNext Plugin Activation";
             StartPosition = FormStartPosition.CenterScreen;
-            ClientSize = new Size(480, 340);
-            MinimumSize = new Size(480, 370);
+            ClientSize = new Size(480, 440);
+            MinimumSize = new Size(480, 470);
             Font = new Font("Segoe UI", 10F);
             BackColor = Color.White;
             ForeColor = Color.FromArgb(31, 41, 55);
@@ -44,7 +49,7 @@ namespace ArchitectureNext.Installer
             var layout = new TableLayoutPanel
             {
                 ColumnCount = 1,
-                RowCount = 6,
+                RowCount = 9,
                 Dock = DockStyle.Fill,
                 Padding = new Padding(24),
                 AutoScroll = true
@@ -54,6 +59,9 @@ namespace ArchitectureNext.Installer
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 45F));
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 24F));
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 35F));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 24F));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 35F));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 28F));
             layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 48F));
             layout.Controls.Add(header, 0, 0);
@@ -61,11 +69,29 @@ namespace ArchitectureNext.Installer
             AddField(layout, "Activation key", activationKey, 2);
             activationKey.CharacterCasing = CharacterCasing.Upper;
             activationKey.MaxLength = 100;
+            otpLabel.Text = "Email verification code";
+            otpLabel.Dock = otp.Dock = DockStyle.Fill;
+            otp.AccessibleName = otpLabel.Text;
+            layout.Controls.Add(otpLabel, 0, 4);
+            layout.Controls.Add(otp, 0, 5);
+            otp.MaxLength = 6;
+            restart.Text = "Change key or request another code";
+            restart.Dock = DockStyle.Fill;
+            restart.LinkClicked += delegate {
+                challenge = null;
+                otp.Clear();
+                ShowCodeField(false);
+                SetEnabled(true);
+                ShowStatus("Enter your key again to request a new code after 60 seconds.", false);
+                activationKey.Focus();
+            };
+            layout.Controls.Add(restart, 0, 6);
+            ShowCodeField(false);
             status.Dock = DockStyle.Fill;
             status.Text = "An internet connection is required for activation.";
             status.TextAlign = ContentAlignment.MiddleLeft;
             status.ForeColor = Color.FromArgb(100, 116, 139);
-            layout.Controls.Add(status, 0, 4);
+            layout.Controls.Add(status, 0, 7);
 
             var buttons = new FlowLayoutPanel
             {
@@ -73,7 +99,7 @@ namespace ArchitectureNext.Installer
                 FlowDirection = FlowDirection.RightToLeft,
                 WrapContents = false
             };
-            verify.Text = "Activate & Install";
+            verify.Text = "Activate && Install";
             verify.Size = new Size(150, 36);
             verify.FlatStyle = FlatStyle.Flat;
             verify.FlatAppearance.BorderSize = 0;
@@ -84,7 +110,7 @@ namespace ArchitectureNext.Installer
             cancel.DialogResult = DialogResult.Cancel;
             buttons.Controls.Add(verify);
             buttons.Controls.Add(cancel);
-            layout.Controls.Add(buttons, 0, 5);
+            layout.Controls.Add(buttons, 0, 8);
             Controls.Add(layout);
 
             AcceptButton = verify;
@@ -112,13 +138,33 @@ namespace ArchitectureNext.Installer
                 return;
             }
 
+            if (challenge.HasValue && !System.Text.RegularExpressions.Regex.IsMatch(otp.Text, @"\A[0-9]{6}\z"))
+            {
+                ShowStatus("Enter the six-digit code from your email.", true);
+                return;
+            }
+
             busy = true;
             SetEnabled(false);
-            ShowStatus("Checking your activation key and device...", false);
+            ShowStatus(challenge.HasValue ? "Verifying your code..." : "Checking your activation key...", false);
             try
             {
-                var device = await Task.Run(() => DeviceInformation.Read());
-                await client.ActivateAsync(pluginId, activationKey.Text, device);
+                if (!challenge.HasValue)
+                {
+                    device = await Task.Run(() => DeviceInformation.Read());
+                    challenge = await client.BeginActivationAsync(pluginId, activationKey.Text, device);
+                    if (challenge.HasValue)
+                    {
+                        ShowCodeField(true);
+                        ShowStatus("Check your registered email. The code expires in five minutes.", false);
+                        return;
+                    }
+                }
+                else
+                {
+                    await client.VerifyOtpAsync(pluginId, challenge.Value, otp.Text, device);
+                    otp.Clear();
+                }
                 activationKey.Clear();
                 busy = false;
                 DialogResult = DialogResult.OK;
@@ -138,14 +184,22 @@ namespace ArchitectureNext.Installer
                 if (!IsDisposed)
                 {
                     SetEnabled(true);
-                    activationKey.Focus();
+                    if (challenge.HasValue) otp.Focus();
+                    else activationKey.Focus();
                 }
             }
         }
 
+        private void ShowCodeField(bool visible)
+        {
+            otpLabel.Visible = otp.Visible = restart.Visible = visible;
+            verify.Text = visible ? "Verify && Install" : "Activate && Install";
+        }
+
         private void SetEnabled(bool enabled)
         {
-            activationKey.Enabled = enabled;
+            activationKey.Enabled = enabled && !challenge.HasValue;
+            otp.Enabled = restart.Enabled = enabled;
             verify.Enabled = enabled;
             cancel.Enabled = enabled;
         }

@@ -36,18 +36,36 @@ namespace ArchitectureNext.Installer
             http.Timeout = TimeSpan.FromSeconds(30);
         }
 
-        public async Task ActivateAsync(Guid pluginId, string activationKey, DeviceInformation device)
+        public async Task<Guid?> BeginActivationAsync(Guid pluginId, string activationKey, DeviceInformation device)
         {
             if (pluginId == Guid.Empty || String.IsNullOrWhiteSpace(activationKey) || device == null)
                 throw new ActivationException("Plugin ID and activation key are required.");
 
-            var result = await PostAsync("plugins/activate", new
+            var result = await PostAsync("plugins/activate/request-otp", new
             {
                 plugin_id = pluginId.ToString("D"),
                 activation_key = activationKey.Trim().ToUpperInvariant(),
                 device_id = device.Id,
                 device_name = device.Name,
                 operating_system = device.OperatingSystem
+            });
+            VerifyPluginIdentity(result, pluginId);
+            if (ReadString(result, "status") == "ACTIVATED") return null;
+            Guid challenge;
+            if (ReadString(result, "status") != "OTP_REQUIRED" ||
+                !Guid.TryParse(ReadString(result, "challenge_id"), out challenge) || challenge == Guid.Empty)
+                throw new ActivationException("The server did not issue an activation request.");
+            return challenge;
+        }
+
+        public async Task VerifyOtpAsync(Guid pluginId, Guid challenge, string otp, DeviceInformation device)
+        {
+            var result = await PostAsync("plugins/activate/verify-otp", new
+            {
+                plugin_id = pluginId.ToString("D"),
+                challenge_id = challenge.ToString("D"),
+                device_id = device.Id,
+                otp = otp
             });
             VerifyPluginIdentity(result, pluginId);
             if (ReadString(result, "status") != "ACTIVATED")
@@ -80,6 +98,9 @@ namespace ArchitectureNext.Installer
                         {
                             if (status == 429) throw new ActivationException("Too many attempts. Please try again later.");
                             if (status == 409) throw new ActivationException("This plugin is registered to another device.");
+                            if (status == 503) throw new ActivationException("Unable to send the activation code. Try again later.");
+                            if (status == 403 && endpoint.EndsWith("/verify-otp"))
+                                throw new ActivationException("Invalid or expired code. Try again or request a new code.");
                             if (status == 403) throw new ActivationException("Activation denied. Check your account, plugin and key.");
                             if (status == 400) throw new ActivationException("Check the activation key and device details.");
                             throw new ActivationException("The server could not complete activation. Please try again.");

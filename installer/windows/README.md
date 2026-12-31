@@ -1,6 +1,6 @@
 # Windows plugin activation
 
-Students enter their dashboard activation key. The installer sends the plugin UUID and device details automatically.
+Students enter their dashboard activation key. First registration and registration after a device reset also require the six-digit code sent to their registered email. The installer sends the plugin UUID and device details automatically.
 
 ## Build
 
@@ -45,6 +45,6 @@ using (var form = new ActivationForm(client, pluginId))
 }
 ```
 
-Embed the catalog plugin UUID in each installer. The client calls `POST /api/v1/plugins/activate` and checks both the approval status and the returned plugin UUID. Rebuild installers for new registrations and after a device reset.
+Embed the matching catalog UUID in each installer. The client calls `plugins/activate/request-otp` and checks the returned plugin UUID. On `OTP_REQUIRED`, it sends the emailed code to `plugins/activate/verify-otp` with the same device identifier and challenge ID. Continue only on `ACTIVATED` for the matching plugin. A repeat install on the registered device receives immediate approval.
 
 The hardware UUID comes from Windows WMI. Missing, zero and all-ones UUIDs block activation. The server binds the supplied identifier on the first approved request. An activation gate around an independent setup executable can be bypassed by launching that executable directly. To enforce licensing on copied installations, integrate the check into your own plugin and installer source. Hardware-backed device proof requires a separate protocol supported by both the client and backend.
