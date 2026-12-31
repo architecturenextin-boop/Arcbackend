@@ -59,23 +59,9 @@ export class CourseController {
   static async getCourse(req, res, next) {
     try {
       const { idOrSlug } = getCourseParamsSchema.parse(req.params);
-      const isPublic = !req.user;
-      const cacheKey = `public:course:${idOrSlug}`;
-
-      if (isPublic) {
-        res.setHeader("Cache-Control", "public, max-age=180, stale-while-revalidate=600");
-        const cached = memoryCache.get(cacheKey);
-        if (cached) {
-          res.setHeader("x-cache", "HIT");
-          return successResponse(res, cached);
-        }
-      }
-
-      res.setHeader("x-cache", "MISS");
+      // A status change can immediately withdraw previously free lesson links.
+      res.setHeader("Cache-Control", "no-store");
       const course = await CourseService.getCourseBySlugOrId(idOrSlug);
-      if (isPublic) {
-        memoryCache.set(cacheKey, course, 180);
-      }
       return successResponse(res, course);
     } catch (err) {
       if (err.message === "Course not found") {

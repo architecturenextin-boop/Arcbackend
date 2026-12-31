@@ -114,7 +114,7 @@ export class MediaController {
           },
         });
 
-        if (lesson) {
+        if (lesson && lesson.module.course.status !== "PREBOOK") {
           if (lesson.is_free) {
             authorized = true;
           } else {
@@ -223,7 +223,7 @@ export class MediaController {
           },
         });
 
-        if (lesson) {
+        if (lesson && lesson.module.course.status !== "PREBOOK") {
           if (lesson.is_free) {
             authorized = true;
           } else {
@@ -335,7 +335,7 @@ export class MediaController {
         include: { module: { include: { course: true } } },
       });
 
-      if (!lesson) {
+      if (!lesson || (!isAdmin && lesson.module.course.status === "PREBOOK")) {
         return res.status(404).json({ success: false, message: "Lesson not found." });
       }
 
@@ -466,12 +466,12 @@ export class MediaController {
           },
           include: {
             lesson: {
-              include: { module: true },
+              include: { module: { include: { course: { select: { status: true } } } } },
             },
           },
         });
 
-        if (!license) {
+        if (!license?.lesson || (!isAdmin && license.lesson.module.course.status === "PREBOOK")) {
           results.revoked.push(lesson_id);
           continue;
         }
@@ -585,7 +585,7 @@ export class MediaController {
           },
         });
 
-        if (lesson) {
+        if (lesson && lesson.module.course.status !== "PREBOOK") {
           if (lesson.is_free) {
             authorized = true;
           } else {

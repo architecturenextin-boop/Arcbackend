@@ -473,7 +473,7 @@ export class PaymentService {
       where: { id: paymentId },
       include: {
         course: {
-          select: { id: true, title: true, slug: true, cover_url: true },
+          select: { id: true, status: true, title: true, slug: true, cover_url: true },
         },
         coupon: {
           select: { id: true, code: true, discountType: true, discountValue: true },

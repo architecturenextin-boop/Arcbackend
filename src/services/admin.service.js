@@ -196,8 +196,8 @@ export class AdminService {
   }
 
   static async upsertCourse({ courseData, modulesData }) {
-    memoryCache.deletePattern("public:courses");
-    memoryCache.deletePattern("public:course:");
+    const status = (courseData.status || (courseData.published ? "published" : "draft")).toUpperCase();
+    const published = status === "PUBLISHED" || status === "PREBOOK";
     const courseId = courseData.id || crypto.randomUUID();
     const courseSlug =
       courseData.slug ||
@@ -233,8 +233,8 @@ export class AdminService {
           highlights: Array.isArray(courseData.highlights) ? courseData.highlights : [],
           requirements: Array.isArray(courseData.requirements) ? courseData.requirements : [],
           target_audience: Array.isArray(courseData.target_audience) ? courseData.target_audience : [],
-          published: courseData.status === "published" || courseData.status === "PUBLISHED" || Boolean(courseData.published),
-          status: (courseData.status || "draft").toUpperCase(),
+          published,
+          status,
         },
         update: {
           slug: courseSlug,
@@ -256,8 +256,8 @@ export class AdminService {
           highlights: Array.isArray(courseData.highlights) ? courseData.highlights : [],
           requirements: Array.isArray(courseData.requirements) ? courseData.requirements : [],
           target_audience: Array.isArray(courseData.target_audience) ? courseData.target_audience : [],
-          published: courseData.status === "published" || courseData.status === "PUBLISHED" || Boolean(courseData.published),
-          status: (courseData.status || "draft").toUpperCase(),
+          published,
+          status,
         },
       });
 
@@ -430,6 +430,8 @@ export class AdminService {
       timeout: 60000,
     });
 
+    memoryCache.deletePattern("public:courses");
+    memoryCache.deletePattern("public:course:");
     if (mediaToDelete.length > 0) {
       Promise.allSettled(
         mediaToDelete.map((m) => safeDeleteR2Media(m.urlOrPath, m.folder))

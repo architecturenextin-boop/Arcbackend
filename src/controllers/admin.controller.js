@@ -34,7 +34,7 @@ const upsertCourseSchema = z.object({
     requirements: z.array(z.string()).optional(),
     target_audience: z.array(z.string()).optional(),
     published: z.boolean().optional(),
-    status: z.enum(["draft", "DRAFT", "published", "PUBLISHED", "archived", "ARCHIVED", ""]).optional(),
+    status: z.enum(["draft", "DRAFT", "published", "PUBLISHED", "prebook", "PREBOOK", "archived", "ARCHIVED", ""]).optional(),
   }),
   modulesData: z.array(z.object({
     id: z.string().optional(),

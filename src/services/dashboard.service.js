@@ -12,7 +12,7 @@ export class DashboardService {
           include: {
             modules: {
               include: {
-                lessons: true,
+                _count: { select: { lessons: true } },
               },
             },
           },
@@ -48,13 +48,14 @@ export class DashboardService {
 
     return enrollments.map((e) => {
       const c = e.course;
-      const prog = progressByCourse.get(c.id) || {
+      const prebook = c.status === "PREBOOK";
+      const prog = (!prebook && progressByCourse.get(c.id)) || {
         completedCount: 0,
         lastWatchedLessonId: null,
         lastWatchedLessonTitle: null,
       };
 
-      const totalLessons = c.modules.reduce((sum, m) => sum + m.lessons.length, 0);
+      const totalLessons = c.modules.reduce((sum, m) => sum + m._count.lessons, 0);
 
       return {
         course_id: c.id,
@@ -62,7 +63,8 @@ export class DashboardService {
         title: c.title,
         tagline: c.tagline,
         cover_url: c.cover_url,
-        total_lessons: totalLessons || c.total_lessons,
+        status: c.status,
+        total_lessons: prebook ? 0 : totalLessons || c.total_lessons,
         total_duration: c.total_duration,
         level: c.level,
         currency: c.currency,

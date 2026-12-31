@@ -6,11 +6,23 @@ import path from "path";
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
+function publicCourse(course) {
+  if (course.status !== "PREBOOK") return course;
+  return { ...course, total_lessons: 0, preview_video_url: null };
+}
+
+function prebookOutline(course) {
+  return {
+    ...publicCourse(course),
+    modules: course.modules.map(({ id, title, sort_order }) => ({ id, title, sort_order, lessons: [] })),
+  };
+}
+
 export class CourseService {
   static async getAllPublishedCourses({ page, limit } = {}) {
     const where = {
       published: true,
-      status: "PUBLISHED",
+      status: { in: ["PUBLISHED", "PREBOOK"] },
     };
 
     const total = await prisma.course.count({ where });
@@ -42,7 +54,7 @@ export class CourseService {
 
     return {
       courses: courses.map((course) => ({
-        ...course,
+        ...publicCourse(course),
         enrollment_count: enrollmentCounts.get(course.id) || 0,
       })),
       total,
@@ -85,7 +97,8 @@ export class CourseService {
       throw new Error("Course not found");
     }
 
-    // Mask non-free video URLs for public endpoint
+    if (course.status === "PREBOOK") return prebookOutline(course);
+
     const safeModules = course.modules.map((m) => ({
       ...m,
       lessons: m.lessons.map((l) => ({
@@ -161,7 +174,10 @@ export class CourseService {
       isEnrolled = enrollment && enrollment.status === "ACTIVE";
     }
 
-    // Fetch user progress for this course
+    if (course.status === "PREBOOK" && !isAdmin) {
+      return { course: prebookOutline(course), isEnrolled, isAdmin, progress: [] };
+    }
+
     const progressRecords = await prisma.lessonProgress.findMany({
       where: {
         user_id: user.id,
@@ -295,6 +311,7 @@ export class CourseService {
   static async getLessonProgress(userId, lessonId) {
     const record = await prisma.lessonProgress.findUnique({
       where: {
+        lesson: { module: { course: { status: { not: "PREBOOK" } } } },
         user_id_lesson_id: {
           user_id: userId,
           lesson_id: lessonId,
@@ -336,18 +353,17 @@ export class CourseService {
       duration,
     } = payload;
 
-    // Resolve target course_id if not supplied directly
-    let resolvedCourseId = courseId;
-    if (!resolvedCourseId) {
-      const lesson = await prisma.courseLesson.findUnique({
-        where: { id: lessonId },
-        include: { module: true },
-      });
-      if (!lesson || !lesson.module) {
-        throw new Error("Lesson or parent course module not found");
-      }
-      resolvedCourseId = lesson.module.course_id;
+    const lesson = await prisma.courseLesson.findUnique({
+      where: { id: lessonId },
+      select: { module: { select: { course_id: true, course: { select: { status: true } } } } },
+    });
+    if (!lesson || (courseId && courseId !== lesson.module.course_id)) {
+      throw Object.assign(new Error("Lesson not found"), { statusCode: 404 });
     }
+    if (lesson.module.course.status === "PREBOOK") {
+      throw Object.assign(new Error("Lessons are available after publication."), { statusCode: 403 });
+    }
+    const resolvedCourseId = lesson.module.course_id;
 
     const rawPos = last_position !== undefined 
       ? Number(last_position) 
@@ -404,6 +420,7 @@ export class CourseService {
   static async removeLessonProgress(userId, lessonId) {
     const existing = await prisma.lessonProgress.findUnique({
       where: {
+        lesson: { module: { course: { status: { not: "PREBOOK" } } } },
         user_id_lesson_id: {
           user_id: userId,
           lesson_id: lessonId,
