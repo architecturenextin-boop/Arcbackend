@@ -102,6 +102,8 @@ model Plugin {
   id                    String   @id @default(uuid()) @db.Uuid
   course_id             String?  @db.Uuid
   name                  String
+  title_key             String   @unique
+  cover_image           String?
   description           String   @db.Text
   version               String
   platform              String

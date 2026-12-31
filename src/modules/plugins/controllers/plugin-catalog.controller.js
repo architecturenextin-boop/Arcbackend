@@ -11,7 +11,11 @@ const publishedSchema = z.preprocess(
   (value) => value === "true" ? true : value === "false" ? false : value,
   z.boolean()
 );
+const titleSchema = z.string().transform(value => value.trim().replace(/\s+/g, " "))
+  .pipe(z.string().min(1, "Enter a plugin title.").max(200));
 const pluginSchema = z.object({
+  name: titleSchema,
+  cover_image: z.string().max(2048).url().regex(/^https?:\/\//i).nullable().optional(),
   course_id: z.string().uuid(),
   description: z.string().trim().min(1).max(4000),
   version: z.string().trim().min(1).max(32),
@@ -31,6 +35,7 @@ const publicFields = {
   course_id: true,
   course: { select: { title: true } },
   name: true,
+  cover_image: true,
   description: true,
   version: true,
   platform: true,
@@ -44,13 +49,45 @@ const publicFields = {
 };
 
 function pluginDetails({ course, ...plugin }) {
-  return { ...plugin, name: course?.title ?? plugin.name };
+  return { ...plugin, course_title: course?.title ?? null };
+}
+
+async function titleAvailable(name, excludeId) {
+  const plugin = await prisma.plugin.findUnique({
+    where: { title_key: name.toLowerCase() }, select: { id: true },
+  });
+  return !plugin || plugin.id === excludeId;
+}
+
+function titleTaken(res) {
+  return errorResponse(res, "This plugin title already exists. Choose another title.", 409, { code: "TITLE_TAKEN" });
+}
+
+function handleSaveError(error, res, next) {
+  if (error.code === "P2002" && String(error.meta?.target).includes("title_key")) {
+    return titleTaken(res);
+  }
+  return next(error);
 }
 
 export class PluginCatalogController {
+  static async checkTitle(req, res, next) {
+    try {
+      res.set("Cache-Control", "no-store");
+      const name = titleSchema.parse(req.query.title);
+      const excludeId = idSchema.optional().parse(req.query.exclude_id);
+      return successResponse(res, { available: await titleAvailable(name, excludeId) });
+    } catch (error) { next(error); }
+  }
+
   static async startUpload(req, res, next) {
     try {
       const courseId = idSchema.parse(req.body.course_id);
+      const name = titleSchema.parse(req.body.name);
+      const excludeId = idSchema.optional().parse(req.body.exclude_id);
+      if (!await titleAvailable(name, excludeId)) {
+        return titleTaken(res);
+      }
       const course = await prisma.course.findUnique({ where: { id: courseId }, select: { id: true } });
       if (!course) return errorResponse(res, "Course not found.", 400);
       return successResponse(res, await startUpload(req.body, req.user.id));
@@ -94,13 +131,14 @@ export class PluginCatalogController {
     let installer;
     try {
       const data = pluginSchema.parse(req.body);
-      const course = await prisma.course.findUnique({ where: { id: data.course_id }, select: { title: true } });
+      const course = await prisma.course.findUnique({ where: { id: data.course_id }, select: { id: true } });
       if (!course) return errorResponse(res, "Course not found.", 400);
+      if (!await titleAvailable(data.name)) return titleTaken(res);
       installer = req.body.upload_token
         ? await completeUpload(req.body.upload_token, req.user.id, data.course_id)
         : await storeInstaller(req.file);
       const plugin = await prisma.$transaction(async (tx) => {
-        const created = await tx.plugin.create({ data: { ...data, name: course.title, ...installer }, select: publicFields });
+        const created = await tx.plugin.create({ data: { ...data, title_key: data.name.toLowerCase(), ...installer }, select: publicFields });
         await enqueuePluginEvent(tx, PluginEventType.CREATED, { plugin_id: created.id, user_id: req.user.id });
         return created;
       });
@@ -108,7 +146,7 @@ export class PluginCatalogController {
       return successResponse(res, pluginDetails(plugin), "Plugin added successfully.", 201);
     } catch (error) {
       await discardInstaller(installer);
-      next(error);
+      return handleSaveError(error, res, next);
     } finally {
       await discardUpload(req.file);
     }
@@ -121,13 +159,14 @@ export class PluginCatalogController {
       const data = pluginSchema.parse(req.body);
       const existing = await prisma.plugin.findUnique({ where: { id } });
       if (!existing) return errorResponse(res, "Plugin not found.", 404);
-      const course = await prisma.course.findUnique({ where: { id: data.course_id }, select: { title: true } });
+      const course = await prisma.course.findUnique({ where: { id: data.course_id }, select: { id: true } });
       if (!course) return errorResponse(res, "Course not found.", 400);
+      if (!await titleAvailable(data.name, id)) return titleTaken(res);
       if (req.body.upload_token) installer = await completeUpload(req.body.upload_token, req.user.id, data.course_id);
       else if (req.file) installer = await storeInstaller(req.file);
       const result = await prisma.plugin.updateMany({
         where: { id, updated_at: existing.updated_at },
-        data: { ...data, name: course.title, ...installer },
+        data: { ...data, title_key: data.name.toLowerCase(), ...installer },
       });
       if (!result.count) {
         await discardInstaller(installer);
@@ -142,7 +181,7 @@ export class PluginCatalogController {
       return successResponse(res, pluginDetails(plugin), "Plugin updated successfully.");
     } catch (error) {
       await discardInstaller(installer);
-      next(error);
+      return handleSaveError(error, res, next);
     } finally {
       await discardUpload(req.file);
     }

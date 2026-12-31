@@ -5,7 +5,6 @@ export const PluginEventType = Object.freeze({
   CREATED: "plugin.created",
   DOWNLOADED: "plugin.downloaded",
   LICENSE_GENERATED: "license.generated",
-  OTP_REQUESTED: "activation.otp_requested",
   ACTIVATION_COMPLETED: "activation.completed",
   ACTIVATION_REJECTED: "activation.rejected",
   DEVICE_RESET: "activation.device_reset",
